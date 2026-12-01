@@ -239,6 +239,24 @@ def test_a_number_the_model_made_up_blocks_the_export_until_edited(workshop, sta
     assert edited.facts == version.facts
 
 
+@pytest.mark.parametrize("text, unverified", [
+    ("12% were Faculty.", ["12%"]),  # 12 is only a day in a date: never a percentage
+    ("12 participants came.", ["12"]),  # nor a count
+    ("In 2026 the TBI held 40 activities.", []),  # a year on its own is a date
+    ("In 2027 the TBI held 3 activities.", ["2027", "3"]),
+    ("82.5% attended.", []),  # a percentage in the facts
+    ("40% attended.", ["40%"]),  # 40 is a count, not a percentage
+    ("40 people came, 82.5 percent of them.", []),
+    ("Held on December 12–14, 2026 from 8:00 AM.", []),  # a date's numbers come from a date
+    ("Held on December 15, 2026.", ["15"]),
+])
+def test_numbers_are_checked_by_kind(text, unverified) -> None:
+    facts = {"activity": {"dates": "December 12–14, 2026", "time": "8:00 AM – 5:00 PM"},
+             "counts": {"registered": "40", "attendance_rate": "82.5%"},
+             "collected_at": "2026-12-12T09:30:00+08:00"}
+    assert generator.check_numbers(text, facts) == unverified
+
+
 def test_unknown_placeholders_are_flagged(workshop, staff, fake_gemini) -> None:
     fake_gemini.replies.append(reply(**{**GOOD, "problems": "Lunch cost [[lunch_cost]]."}))
     version = write(make_draft(staff, workshop))

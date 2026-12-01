@@ -3301,3 +3301,20 @@ Evaluation Summary (items 441 onwards).
        uploads of a type without review are approved copies again. Approve / Return are offered for every waiting
        document (`allowed_actions`, no longer only for reviewed types). Submissions to the Director already worked this
        way (return / unapprove -> "Submit again" with a new file -> waiting again) and are unchanged.
+
+473. **The numbers rule checks dates, percentages and figures apart; a year on its own is a date** (owner, 2026-12-01;
+     fixes 442's `check_numbers`; no database, migration or ERD change). Before, every number anywhere in the facts was
+     allowed, so a made-up "12%" or "12 participants" passed because "December 12, 2026" was in the facts.
+     `reports.generator._numbers` now sorts every number into one of three kinds, and `check_numbers` checks each kind
+     against the same kind in the facts:
+     - **Date:** a number inside a date or time ("December 12–14, 2026", "June 2026", ISO dates and date-times,
+       "12/01/2026", "8:00 AM", "Q3 2026") must come from a date in the facts. A wrong date is still flagged.
+     - **Percentage:** a number written with % must be a percentage in the facts (a count of 40 never allows "40%").
+     - **Figure:** any other number must be a figure in the facts or a percentage's value ("82.5 percent"); never a
+       number found only in a date.
+     **Assumption: a year on its own is a date.** A 4-digit number from 1900 to 2099 that is not followed by % or more
+     digits ("In 2026 the TBI conducted …") is read as a year and checked against the facts' dates, the same as a year
+     inside a full date. Without this, the AI summaries' usual opening ("In 2026 …") was refused. The cost: a made-up
+     count that happens to be such a number ("2026 participants") is taken for a year and passes if the year is in the
+     facts; we accept that because counts that large never happen for one TBI period. The Reports page's AI summary
+     (`reports.narrative`) uses the same check. Tests: `reports/tests/test_generator.py::test_numbers_are_checked_by_kind`.

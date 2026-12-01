@@ -606,6 +606,8 @@ and the Startups pages were removed (ASSUMPTIONS 458; a Chapter 5 recommendation
   `facts["placeholders"]`; any other number or an unknown placeholder is "Not from the system" (`check_numbers`) and
   `export_refused_reason` refuses export / save / submit until the member edits that section (a new "edited" version).
   Never take a number from the model's text. "AI-generated draft – check before use" in the editor only.
+  `check_numbers` compares by kind (ASSUMPTIONS 473): date numbers only with the facts' dates (a year on its own is a
+  date), percentages only with percentages, figures never with a number found only in a date.
 - The AI gets the files' indexed text (438), the draft's document attachments, notes, resource persons, objectives,
   counts, budget particulars, the mix; NEVER participants' names, photos or signature images; evaluation answers only
   without names (`draft_facts.evaluation_texts`). Without the key a version is still made (facts, tables, photos, annex).

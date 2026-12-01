@@ -139,6 +139,17 @@ def section_specs(kind: str, facts: dict | None = None) -> list[tuple[str, str, 
 
 PLACEHOLDER = re.compile(r"\[\[\s*([a-z0-9_]+)\s*\]\]")
 NUMBER = re.compile(r"(?<![\w])(?:₱\s?)?\d[\d,]*(?:\.\d+)?%?")
+_MONTH = (r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|"
+          r"Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?![A-Za-z])\.?")
+# Dates and times (their numbers are checked apart from the figures): "December 12, 2026", "December 12–14, 2026",
+# "June 2026", "2026-12-01T08:00:00+08:00", "12/01/2026", "8:00 AM", "Q3 2026".
+DATE = (rf"\b{_MONTH}(?:\s+\d{{1,2}}(?!\d)(?:\s*[–-]\s*\d{{1,2}}(?![\d%]))?)?(?:,?\s+\d{{4}}(?![\d%]))?"
+        r"|\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?"
+        r"|\b\d{1,2}/\d{1,2}/\d{4}\b"
+        r"|\b\d{1,2}:\d{2}(?:\s*[AaPp]\.?[Mm]\.?)?"
+        r"|\bQ[1-4]\s+\d{4}\b"
+        r"|\b(?:19|20)\d{2}\b(?![%,.]?\d|%)")  # a year on its own ("In 2026 the TBI …")
+DATE_OR_NUMBER = re.compile(rf"(?P<date>{DATE})|(?P<number>{NUMBER.pattern})")
 
 NO_PERMISSION = "Only members who create activities (or have a report assigned to them) can use the report generator."
 ACTIVITY_REQUIRED = "Choose the activity this Activity Report is about."
@@ -791,9 +802,22 @@ def _json_reply(text: str) -> dict:
     return data["sections"]
 
 
-def _allowed_numbers(facts: dict) -> set[str]:
-    """Every number that appears anywhere in the facts (a number the AI wrote that is one of these is from the system)."""
-    found: set[str] = set()
+def _numbers(text: str):
+    """(kind, normalised, as written) for every number in the text, in order. kind: "date" (inside a date or time),
+    "percent" (ends with %) or "plain"."""
+    for match in DATE_OR_NUMBER.finditer(text):
+        if match.group("date"):
+            for number in NUMBER.findall(match.group("date")):
+                yield "date", _normal(number), number.rstrip(",")
+        else:
+            number = match.group("number")
+            yield ("percent" if number.endswith("%") else "plain"), _normal(number), number.rstrip(",")
+
+
+def _allowed_numbers(facts: dict) -> dict[str, set[str]]:
+    """The numbers in the facts by kind. A number that appears only in a date ("December 12, 2026") is a "date" number:
+    it never makes a figure like "12 participants" or "12%" count as from the system."""
+    found: dict[str, set[str]] = {"date": set(), "percent": set(), "plain": set()}
 
     def walk(value) -> None:
         if isinstance(value, dict):
@@ -803,9 +827,10 @@ def _allowed_numbers(facts: dict) -> set[str]:
             for item in value:
                 walk(item)
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
-            found.add(_normal(str(value)))
+            found["plain"].add(_normal(str(value)))
         elif isinstance(value, str):
-            found.update(_normal(match) for match in NUMBER.findall(value))
+            for kind, number, _ in _numbers(value):
+                found[kind].add(number)
 
     walk(facts)
     return found
@@ -816,12 +841,15 @@ def _normal(number: str) -> str:
 
 
 def check_numbers(text: str, facts: dict) -> list[str]:
-    """The numbers the AI wrote itself (outside placeholders) that are not facts: "not from the system"."""
+    """The numbers the AI wrote itself (outside placeholders) that are not facts: "not from the system".
+    A percentage must be a percentage in the facts; a date's numbers must come from a date in the facts; any other number
+    must be a figure in the facts (or a percentage's value, e.g. "82.5 percent"), never a number found only in a date."""
     allowed = _allowed_numbers(facts)
+    accepted = {"date": allowed["date"], "percent": allowed["percent"], "plain": allowed["plain"] | allowed["percent"]}
     found = []
-    for match in NUMBER.findall(PLACEHOLDER.sub(" ", text or "")):
-        if _normal(match) not in allowed and match not in found:
-            found.append(match)
+    for kind, number, written in _numbers(PLACEHOLDER.sub(" ", text or "")):
+        if number not in accepted[kind] and written not in found:
+            found.append(written)
     return found[:20]
 
 
